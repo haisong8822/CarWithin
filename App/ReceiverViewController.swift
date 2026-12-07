@@ -3546,8 +3546,10 @@ extension ReceiverViewController {
                 }
                 return [
                     SettingsSection(headUnitOutput.selectedTitle, [
-                        .info(CWL("仪表画面"), format)
+                        .info(CWL("仪表画面"), format),
+                        .info(CWL("当前档位"), TuningSettings.summary)
                     ]),
+                    tuningSection(),
                     viewAreaSection(),
                     SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
@@ -4095,11 +4097,7 @@ extension ReceiverViewController {
             if supportsInstrumentAutoStart {
                 sections.append(instrumentAutoStartSection(control: connectionAutoStartSwitch))
             }
-            if outputMode.ninebotMode != nil {
-                sections.append(tuningSection())
-            }
-            return sections
-        }
+            return sections        }
     }
 
     private func headUnitConnectionSections() -> [SettingsSection] {
