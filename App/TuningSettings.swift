@@ -55,6 +55,11 @@ enum TuningPreset: String, CaseIterable {
         }
     }
 
+    /// 选择弹窗里的紧凑标签，避免标题过长被截断。
+    var pickerTitle: String {
+        "\(title) · \(bitrate / 1000)kbps · IDR \(keyframeInterval)s · \(fps)fps"
+    }
+
     /// 每 8 个包睡 750 微秒的人为限速。只有保守档保留。
     var throttlesSend: Bool { self == .conservative }
 

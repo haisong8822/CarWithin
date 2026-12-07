@@ -4580,28 +4580,36 @@ extension ReceiverViewController {
     private func tuningSection() -> SettingsSection {
         SettingsSection(CWL("投屏参数（实验）"), footer: CWL("改动后需停止并重新启动投屏才生效。码率越高画面越清晰；关键帧越稀越流畅，但仪表丢包后恢复更慢。当前生效值与每 60 帧的性能统计都会写进诊断日志，便于对照。"), [
             .action(CWL("参数档位"), icon: ("slider.horizontal.3", .systemTeal), detail: { TuningSettings.summary }) { [weak self] in
+                // 先落一行日志：如果点了没日志，说明点击没接上；有日志但没弹窗，说明呈现被拒。
+                self?.log("打开投屏参数选择")
                 self?.presentTuningPicker()
             }
         ])
     }
 
+    /// 设置页是以模态方式叠在主界面之上的，从 self 直接 present 会被系统静默拒绝，
+    /// 表现就是"点了没反应"。所以统一从最顶层的控制器弹。
+    private var topMostPresenter: UIViewController {
+        var controller: UIViewController = self
+        while let presented = controller.presentedViewController, !presented.isBeingDismissed {
+            controller = presented
+        }
+        return controller
+    }
+
     private func presentTuningPicker() {
         let alert = UIAlertController(title: CWL("投屏参数档位"),
-                                      message: CWL("改动后需重新启动投屏生效。"), preferredStyle: .actionSheet)
+                                      message: CWL("改动后需停止并重新启动投屏生效。"),
+                                      preferredStyle: .alert)
         for preset in TuningPreset.allCases {
             let mark = preset == TuningSettings.preset ? "✓ " : ""
-            alert.addAction(UIAlertAction(title: mark + preset.title + " · " + preset.detail, style: .default) { [weak self] _ in
+            alert.addAction(UIAlertAction(title: mark + preset.pickerTitle, style: .default) { [weak self] _ in
                 TuningSettings.preset = preset
                 self?.log("投屏参数：" + TuningSettings.summary)
             })
         }
         alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
-        if let popover = alert.popoverPresentationController {
-            popover.sourceView = view
-            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
-            popover.permittedArrowDirections = []
-        }
-        present(alert, animated: true)
+        topMostPresenter.present(alert, animated: true)
     }
 
     private func instrumentAutoStartSection(control: UISwitch) -> SettingsSection {
