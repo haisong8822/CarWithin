@@ -4623,7 +4623,9 @@ extension ReceiverViewController {
             let mark = preset == TuningSettings.preset ? "✓ " : ""
             alert.addAction(UIAlertAction(title: mark + preset.pickerTitle, style: .default) { [weak self] _ in
                 TuningSettings.preset = preset
-                self?.log("投屏参数：" + TuningSettings.summary)
+                var message = "投屏参数：" + TuningSettings.summary
+                if let warning = preset.warning { message += "（\(warning)）" }
+                self?.log(message)
             })
         }
         alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
