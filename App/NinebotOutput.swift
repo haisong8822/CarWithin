@@ -453,7 +453,9 @@ final class NinebotOutput {
                     return
                 }
                 if mode == .fiveInch, currentWiFiAddress != nil, let lastReply, now - lastReply >= 4 {
-                    beginTransportRecovery("5 寸 RTCP 超时")
+                    // 必须带上 needsNavigation：仪表断电重启后会停在主界面，
+                    // 不去请求开启导航就不会回应 RTCP，光重绑 UDP 等于空转。
+                    beginTransportRecovery("5 寸 RTCP 超时", needsNavigation: needsNavigationForRecovery)
                     return
                 }
                 if let lastReply, now - lastReply < 4 {
@@ -551,7 +553,12 @@ final class NinebotOutput {
         }
 
         private var needsNavigationForRecovery: Bool {
-            waitsForNavigationAfterLoss && lastNavigationConfirmation <= (lastReply ?? -.infinity)
+            guard waitsForNavigationAfterLoss else { return false }
+            // 仪表完全不应答时 lastReply 为 nil。旧写法 (lastReply ?? -.infinity) 会让
+            // lastNavigationConfirmation <= -infinity 恒为 false，于是"完全没回应"反而不去叫醒仪表。
+            // 恰恰这种场景最需要主动请求开启导航。
+            guard let lastReply else { return true }
+            return lastNavigationConfirmation <= lastReply
         }
 
         private func handleTransportError(_ error: Error) {

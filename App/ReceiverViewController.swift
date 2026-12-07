@@ -2170,11 +2170,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 self.sameDevice.start(configuration: live, identity: identity)
             }
             prepareExternalOutput(configuration: config)
-            let requestNinebotNavigation: (() -> Void)? = outputMode == .ninebot43 && supportsNinebotVehicle && ninebotVehicle?.garage.selected != nil
+            // 恢复投屏时请求开启导航。原先只对 .ninebot43 生效，导致 5 寸永远拿不到这条能力，
+            // 仪表断电重启后没有任何手段把它叫回投屏页。
+            let supportsRecoveryNavigation = outputMode.ninebotMode != nil && supportsNinebotVehicle
+                && ninebotVehicle?.garage.selected != nil
+            let requestNinebotNavigation: (() -> Void)? = supportsRecoveryNavigation
                 ? { [weak self] in
                     guard let self, self.running, self.localStartupID == startupID,
-                          self.outputMode == .ninebot43, self.supportsNinebotVehicle else { return }
-                    self.ninebotVehicle?.retryNavigationForWiFiRecovery()
+                          self.outputMode.ninebotMode != nil, self.supportsNinebotVehicle else { return }
+                    self.requestVehicleNavigationForRecovery()
                 } : nil
             receiver.start(configuration: config, identity: identity, preferredViewer: primaryViewer,
                            requestNinebotNavigation: requestNinebotNavigation)
@@ -2248,7 +2252,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         ninebotVehicle.onLog = { [weak self] in self?.log($0) }
         ninebotVehicle.onNavigationConfirmed = { [weak self, weak ninebotVehicle] in
             guard let self, let ninebotVehicle, self.ninebotVehicle === ninebotVehicle,
-                  self.running, self.outputMode == .ninebot43 else { return }
+                  self.running, self.outputMode.ninebotMode != nil else { return }
+            // 注意：这里必须对 5 寸也生效。导航确认是解除 recoveryNeedsNavigation 的唯一入口，
+            // 原先只认 .ninebot43，5 寸的恢复会永远停在"请求导航"而从不重绑 UDP。
             self.receiver.ninebotNavigationConfirmed()
         }
         ninebotVehicleObservation = ninebotVehicle.$status
@@ -2273,6 +2279,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     @discardableResult
+    /// 投屏恢复时请求仪表开启导航。
+    /// 仪表主动结束导航后 BLE 会话会被关闭（phase 回到 idle），此时原地重试的守卫会直接返回，
+    /// 必须重新建立会话才能把 0x71 发出去；否则仪表开机后停在主界面，永远不应答 UDP。
+    private func requestVehicleNavigationForRecovery() {
+        guard let vehicle = ninebotVehicle, vehicle.garage.selected != nil else { return }
+        if vehicle.canRetryNavigationInPlace {
+            vehicle.retryNavigationForWiFiRecovery()
+            return
+        }
+        log("投屏恢复：车辆 BLE 会话已断开，重新连接以开启仪表导航")
+        requestedVehicleProjection = false
+        _ = beginVehicleProjection()
+    }
+
     private func beginVehicleProjection() -> Bool {
         guard supportsNinebotVehicle, let ninebotVehicle, ninebotVehicle.garage.selected != nil else { return false }
         if !requestedVehicleProjection {

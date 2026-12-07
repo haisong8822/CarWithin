@@ -431,6 +431,11 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         } catch { fail(CWL("认证指令发送失败：{1}", [error.localizedDescription]), retryable: false) }
     }
 
+    /// 恢复投屏时能否原地重发开启导航。BLE 会话已断开时为 false，调用方需要重新建立会话。
+    var canRetryNavigationInPlace: Bool {
+        phase == .active && authenticated && wantsSession && purpose == .projection
+    }
+
     func retryNavigationForWiFiRecovery() {
         guard phase == .active, authenticated, wantsSession, purpose == .projection else { return }
         requestNavigation()
