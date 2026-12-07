@@ -226,7 +226,7 @@ final class NinebotOutput {
             guard timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now(),
-                           repeating: .milliseconds(sevenInch ? 10 : usesJPEG ? 20 : 1000 / TuningSettings.preset.fps),
+                           repeating: .milliseconds(sevenInch ? 10 : usesJPEG ? 20 : 1000 / TuningSettings.fps),
                            leeway: .milliseconds(3))
             timer.setEventHandler { [weak self] in self?.tick() }
             self.timer = timer
@@ -642,7 +642,7 @@ final class NinebotOutput {
                 if encoder == nil {
                     guard now - lastCodecFailure >= 0.5 else { return nil }
                     let tuning = TuningSettings.preset
-                    let format = sevenInch ? NinebotOutput.sevenInchFormat : (NinebotOutput.width, NinebotOutput.height, tuning.fps)
+                    let format = sevenInch ? NinebotOutput.sevenInchFormat : (NinebotOutput.width, NinebotOutput.height, TuningSettings.fps)
                     encoder = try H264Encoder(width: format.0, height: format.1, fps: format.2, bitrate: sevenInch ? 2_000_000 : tuning.bitrate,
                                               profileLevel: sevenInch ? kVTProfileLevel_H264_Baseline_3_1 : kVTProfileLevel_H264_Baseline_AutoLevel) { [weak self] result in
                         guard let self else { return }

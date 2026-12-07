@@ -78,6 +78,11 @@ enum TuningPreset: String, CaseIterable {
 
 enum TuningSettings {
     private static let presetKey = "ninebotTuningPreset"
+    private static let fpsKey = "ninebotTuningFPS"
+
+    /// 可选输出帧率。降低帧率是验证"仪表解码排队"最直接的实验：
+    /// 若 20 帧比 30 帧更跟手，说明仪表吃不下 30 帧、帧在它内部排队。
+    static let fpsOptions = [20, 24, 25, 30]
 
     static var preset: TuningPreset {
         get {
@@ -89,10 +94,19 @@ enum TuningSettings {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: presetKey) }
     }
 
+    /// 实际输出帧率。未单独设置时跟随档位。
+    static var fps: Int {
+        get {
+            let stored = UserDefaults.standard.integer(forKey: fpsKey)
+            return fpsOptions.contains(stored) ? stored : preset.fps
+        }
+        set { UserDefaults.standard.set(newValue, forKey: fpsKey) }
+    }
+
     /// 用于日志与设置页回显，确认当前真正生效的参数。
     static var summary: String {
         let value = preset
-        return "\(value.title) · \(value.bitrate / 1000)kbps · IDR \(value.keyframeInterval)s · \(value.fps)fps"
+        return "\(value.title) · \(value.bitrate / 1000)kbps · IDR \(value.keyframeInterval)s · \(fps)fps"
             + (value.throttlesSend ? " · 节流开" : " · 节流关")
             + (value.retriesOnBackpressure ? " · 背压重试" : " · 背压丢帧")
     }

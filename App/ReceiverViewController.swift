@@ -4601,8 +4601,28 @@ extension ReceiverViewController {
                 // 先落一行日志：如果点了没日志，说明点击没接上；有日志但没弹窗，说明呈现被拒。
                 self?.log("打开投屏参数选择")
                 self?.presentTuningPicker()
+            },
+            .action(CWL("输出帧率"), icon: ("gauge.with.dots.needle.67percent", .systemTeal), detail: { "\(TuningSettings.fps) FPS" }) { [weak self] in
+                self?.presentFPSPicker()
             }
         ])
+    }
+
+    /// 降低帧率是验证「仪表解码排队」最直接的实验：
+    /// 若 20 帧比 30 帧更跟手，说明仪表吃不下 30 帧，帧在它内部越排越多。
+    private func presentFPSPicker() {
+        let alert = UIAlertController(title: CWL("输出帧率"),
+                                      message: CWL("改动后需停止并重新启动投屏生效。仪表解码跟不上时，降低帧率反而更跟手。"),
+                                      preferredStyle: .alert)
+        for fps in TuningSettings.fpsOptions {
+            let mark = fps == TuningSettings.fps ? "✓ " : ""
+            alert.addAction(UIAlertAction(title: mark + "\(fps) FPS", style: .default) { [weak self] _ in
+                TuningSettings.fps = fps
+                self?.log("输出帧率：" + "\(fps) FPS · " + TuningSettings.summary)
+            })
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        topMostPresenter.present(alert, animated: true)
     }
 
     /// 设置页是以模态方式叠在主界面之上的，从 self 直接 present 会被系统静默拒绝，
