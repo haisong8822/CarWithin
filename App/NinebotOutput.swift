@@ -225,7 +225,9 @@ final class NinebotOutput {
         private func scheduleTicks() {
             guard timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now(), repeating: .milliseconds(sevenInch ? 10 : usesJPEG ? 20 : 33), leeway: .milliseconds(3))
+            timer.schedule(deadline: .now(),
+                           repeating: .milliseconds(sevenInch ? 10 : usesJPEG ? 20 : 1000 / TuningSettings.preset.fps),
+                           leeway: .milliseconds(3))
             timer.setEventHandler { [weak self] in self?.tick() }
             self.timer = timer
             timer.resume()
@@ -479,7 +481,9 @@ final class NinebotOutput {
                 }
                 lastFrame = now
                 fresh = false
+                let encodeStarted = ProcessInfo.processInfo.systemUptime
                 guard let frame = encode(latest, at: now) else { return }
+                let encodedAt = ProcessInfo.processInfo.systemUptime
                 let timestamp = UInt32(truncatingIfNeeded: Int64(now * 1_000))
                 let packets = packetizer.packets(for: frame.data, timestampMilliseconds: timestamp,
                                                 isKeyframe: frame.isKeyframe, repeatKeyframe: false)
@@ -490,19 +494,52 @@ final class NinebotOutput {
                         if frame.isKeyframe { lastKeyframe = now }
                         return
                     }
+                    let tuning = TuningSettings.preset
                     for (index, packet) in packets.enumerated() {
                         guard active else { return }
-                        try video.send(packet)
-                        if packets.count > 12, index + 1 < packets.count, (index + 1).isMultiple(of: 8) {
+                        // 流畅档不重试背压：让 send 直接抛错，放弃本帧。
+                        // 原地等待只会把延迟越拖越长，而 latest 里已经有更新的画面。
+                        try video.send(packet, retryOnBackpressure: tuning.retriesOnBackpressure)
+                        if tuning.throttlesSend, packets.count > 12, index + 1 < packets.count, (index + 1).isMultiple(of: 8) {
                             usleep(750)
                         }
                     }
                     sentPicture = true
                     if frame.isKeyframe { lastKeyframe = now }
+                    recordFrameCost(encode: encodedAt - encodeStarted,
+                                    send: ProcessInfo.processInfo.systemUptime - encodedAt,
+                                    bytes: frame.data.count)
                 } catch let error as NinebotSocketError where error.isTransient {
                     lastKeyframe = -.infinity
                 }
             } catch { handleTransportError(error) }
+        }
+
+        private var perfFrames = 0
+        private var perfEncodeSum = 0.0
+        private var perfSendSum = 0.0
+        private var perfEncodeMax = 0.0
+        private var perfSendMax = 0.0
+
+        /// 每 60 帧输出一次编码与发送耗时，用来判断延迟压在软件侧还是仪表侧。
+        /// 编码段高 → 缩放/编码是瓶颈；发送段高 → 链路或发包策略是瓶颈；两段都低 → 瓶颈在仪表端解码。
+        private func recordFrameCost(encode: Double, send: Double, bytes: Int) {
+            perfFrames += 1
+            perfEncodeSum += encode
+            perfSendSum += send
+            perfEncodeMax = max(perfEncodeMax, encode)
+            perfSendMax = max(perfSendMax, send)
+            guard perfFrames >= 60 else { return }
+            let count = Double(perfFrames)
+            func ms(_ value: Double) -> String { String(format: "%.1f", value * 1000) }
+            onLog("投屏性能（\(perfFrames) 帧）：编码 均 \(ms(perfEncodeSum / count)) / 峰 \(ms(perfEncodeMax)) ms，"
+                  + "发送 均 \(ms(perfSendSum / count)) / 峰 \(ms(perfSendMax)) ms，"
+                  + "末帧 \(bytes) 字节 · \(TuningSettings.summary)")
+            perfFrames = 0
+            perfEncodeSum = 0
+            perfSendSum = 0
+            perfEncodeMax = 0
+            perfSendMax = 0
         }
 
         private func confirmTransportRecovery() {
@@ -597,8 +634,9 @@ final class NinebotOutput {
             do {
                 if encoder == nil {
                     guard now - lastCodecFailure >= 0.5 else { return nil }
-                    let format = sevenInch ? NinebotOutput.sevenInchFormat : (NinebotOutput.width, NinebotOutput.height, NinebotOutput.fps)
-                    encoder = try H264Encoder(width: format.0, height: format.1, fps: format.2, bitrate: sevenInch ? 2_000_000 : 1_500_000,
+                    let tuning = TuningSettings.preset
+                    let format = sevenInch ? NinebotOutput.sevenInchFormat : (NinebotOutput.width, NinebotOutput.height, tuning.fps)
+                    encoder = try H264Encoder(width: format.0, height: format.1, fps: format.2, bitrate: sevenInch ? 2_000_000 : tuning.bitrate,
                                               profileLevel: sevenInch ? kVTProfileLevel_H264_Baseline_3_1 : kVTProfileLevel_H264_Baseline_AutoLevel) { [weak self] result in
                         guard let self else { return }
                         self.lock.withLock { self.encoded = result }
@@ -607,7 +645,7 @@ final class NinebotOutput {
                 }
                 guard let encoder else { return nil }
                 try encoder.encode(try fittedImage(image), presentationTime: CMTime(seconds: now, preferredTimescale: 1_000_000),
-                                   forceKeyframe: now - lastKeyframe >= 0.5)
+                                   forceKeyframe: now - lastKeyframe >= TuningSettings.preset.keyframeInterval)
                 encoder.complete()
                 let result = lock.withLock {
                     defer { encoded = nil }

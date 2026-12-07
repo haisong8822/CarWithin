@@ -4095,6 +4095,9 @@ extension ReceiverViewController {
             if supportsInstrumentAutoStart {
                 sections.append(instrumentAutoStartSection(control: connectionAutoStartSwitch))
             }
+            if outputMode.ninebotMode != nil {
+                sections.append(tuningSection())
+            }
             return sections
         }
     }
@@ -4572,6 +4575,33 @@ extension ReceiverViewController {
             if !self.logView.text.isEmpty { self.logView.scrollRangeToVisible(NSRange(location: self.logView.text.utf16.count - 1, length: 1)) }
         }
         return controller
+    }
+
+    private func tuningSection() -> SettingsSection {
+        SettingsSection(CWL("投屏参数（实验）"), footer: CWL("改动后需停止并重新启动投屏才生效。码率越高画面越清晰；关键帧越稀越流畅，但仪表丢包后恢复更慢。当前生效值与每 60 帧的性能统计都会写进诊断日志，便于对照。"), [
+            .action(CWL("参数档位"), icon: ("slider.horizontal.3", .systemTeal), detail: { TuningSettings.summary }) { [weak self] in
+                self?.presentTuningPicker()
+            }
+        ])
+    }
+
+    private func presentTuningPicker() {
+        let alert = UIAlertController(title: CWL("投屏参数档位"),
+                                      message: CWL("改动后需重新启动投屏生效。"), preferredStyle: .actionSheet)
+        for preset in TuningPreset.allCases {
+            let mark = preset == TuningSettings.preset ? "✓ " : ""
+            alert.addAction(UIAlertAction(title: mark + preset.title + " · " + preset.detail, style: .default) { [weak self] _ in
+                TuningSettings.preset = preset
+                self?.log("投屏参数：" + TuningSettings.summary)
+            })
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        if let popover = alert.popoverPresentationController {
+            popover.sourceView = view
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        present(alert, animated: true)
     }
 
     private func instrumentAutoStartSection(control: UISwitch) -> SettingsSection {
