@@ -4608,29 +4608,10 @@ extension ReceiverViewController {
             },
             .action(CWL("输出帧率"), icon: ("gauge.with.dots.needle.67percent", .systemTeal), detail: { "\(TuningSettings.fps) FPS" }) { [weak self] in
                 self?.presentFPSPicker()
-            },
-            .action(CWL("右上角遮罩"), icon: ("rectangle.dashed", .systemTeal), detail: { CornerMaskSettings.current.title }) { [weak self] in
-                self?.presentCornerMaskPicker()
             }
         ])
     }
 
-    /// 把输出画面右上角涂黑，给仪表自己绘制的速度条让位。
-    /// CarPlay 只能渲染进一个矩形，无法绕开异形，所以这里不改布局、只在编码前遮掉那一块。
-    private func presentCornerMaskPicker() {
-        let alert = UIAlertController(title: CWL("右上角遮罩"),
-                                      message: CWL("把输出画面右上角涂黑，让仪表自己的速度显示画在上面。CarPlay 布局不变，改动立即生效。"),
-                                      preferredStyle: .alert)
-        for mask in CornerMask.allCases {
-            let mark = mask == CornerMaskSettings.current ? "✓ " : ""
-            alert.addAction(UIAlertAction(title: mark + mask.title, style: .default) { [weak self] _ in
-                CornerMaskSettings.current = mask
-                self?.log("右上角遮罩：" + mask.title)
-            })
-        }
-        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
-        topMostPresenter.present(alert, animated: true)
-    }
 
     /// 降低帧率是验证「仪表解码排队」最直接的实验：
     /// 若 20 帧比 30 帧更跟手，说明仪表吃不下 30 帧，帧在它内部越排越多。

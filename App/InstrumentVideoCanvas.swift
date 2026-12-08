@@ -97,8 +97,7 @@ final class InstrumentVideoCanvas {
     func fittedImage(_ image: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer {
         let sourceWidth = CVPixelBufferGetWidth(image)
         let sourceHeight = CVPixelBufferGetHeight(image)
-        let mask = CornerMaskSettings.rect(outputWidth: width, outputHeight: height)
-        if bmsOverlay == nil, mask == nil, sourceWidth == width, sourceHeight == height { return image }
+        if bmsOverlay == nil, sourceWidth == width, sourceHeight == height { return image }
         let buffer = try makeBuffer(width: width, height: height)
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         // Fast path for 1:1 32BGRA frames: copy pixels directly and alpha-blend only the
@@ -108,38 +107,15 @@ final class InstrumentVideoCanvas {
            CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA,
            !CVPixelBufferIsPlanar(image),
            compositeDirect(source: image, destination: buffer, overlay: bmsImage, in: bounds) {
-            if let mask { fillOpaqueBlack(mask, in: buffer) }
             return buffer
         }
         let context = ensureCompositor()
         autoreleasepool {
             context.render(fittedCanvas(image, in: bounds), to: buffer, bounds: bounds, colorSpace: colorSpace)
         }
-        if let mask { fillOpaqueBlack(mask, in: buffer) }
         return buffer
     }
 
-    /// 把指定矩形涂成不透明黑。直接写像素缓冲，避免为此再走一次 CoreImage 渲染。
-    /// 用于让出仪表自己绘制的异形区域（例如右上角的速度条）。
-    private func fillOpaqueBlack(_ rect: CGRect, in buffer: CVPixelBuffer) {
-        CVPixelBufferLockBaseAddress(buffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
-              !CVPixelBufferIsPlanar(buffer),
-              let base = CVPixelBufferGetBaseAddress(buffer) else { return }
-        let width = CVPixelBufferGetWidth(buffer)
-        let height = CVPixelBufferGetHeight(buffer)
-        let pixelsPerRow = CVPixelBufferGetBytesPerRow(buffer) / 4
-        let x0 = max(0, Int(rect.minX)), y0 = max(0, Int(rect.minY))
-        let x1 = min(width, Int(rect.maxX)), y1 = min(height, Int(rect.maxY))
-        guard x1 > x0, y1 > y0 else { return }
-        // 32BGRA 小端下 0xFF000000 的字节序是 B=0 G=0 R=0 A=255，即不透明黑。
-        let pixels = base.assumingMemoryBound(to: UInt32.self)
-        for y in y0..<y1 {
-            let row = pixels.advanced(by: y * pixelsPerRow)
-            for x in x0..<x1 { row[x] = 0xFF00_0000 }
-        }
-    }
 
     private func preparedOverlay(_ overlay: CGImage, width: Int, height: Int) -> CGImage? {
         let sourceID = ObjectIdentifier(overlay as AnyObject)
