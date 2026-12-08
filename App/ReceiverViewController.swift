@@ -3519,18 +3519,8 @@ extension ReceiverViewController {
                     .control(CWL("锁屏与后台继续运行"), icon: ("lock.fill", .systemPurple), keepAliveSwitch),
                     .control(CWL("画中画开启时机"), icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
                 ]),
-                SettingsSection(CWL("支持"), [
-                    .externalLink(CWL("关注作者"), icon: ("heart.fill", .systemRed), detail: CWL("抖音")) {
-                        UIApplication.shared.open(Self.authorURL)
-                    },
-                    .page(CWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange)) {
-                        DeveloperSupportViewController()
-                    },
-                    .page(CWL("诊断与实验"), icon: ("stethoscope", .systemTeal)) { [unowned self] in self.diagnosticsPage() },
-                    .externalLink(CWL("反馈与建议"), icon: ("bubble.left.and.bubble.right.fill", .systemBlue)) {
-                        UIApplication.shared.open(URL(string: "https://v.wjx.cn/vm/e5IX6eZ.aspx")!)
-                    },
-                    .page(CWL("关于"), icon: ("info.circle.fill", .systemGray)) { [unowned self] in self.aboutPage() }
+                SettingsSection(CWL("诊断"), [
+                    .page(CWL("诊断与实验"), icon: ("stethoscope", .systemTeal)) { [unowned self] in self.diagnosticsPage() }
                 ])
             ]
         }
@@ -4703,7 +4693,12 @@ extension ReceiverViewController {
 
     private func diagnosticsPage() -> SettingsPageController {
         page(CWL("诊断与实验")) { [unowned self] in
-            experimentSections() + [diagnosticsSection()]
+            let info = Bundle.main.infoDictionary ?? [:]
+            let version = CWL("版本 {1}（{2}）", [
+                String(describing: info["CFBundleShortVersionString"] as? String ?? "-"),
+                String(describing: info["CFBundleVersion"] as? String ?? "-")
+            ])
+            return [SettingsSection([.info(CWL("当前版本"), version)])] + experimentSections() + [diagnosticsSection()]
         }
     }
 
