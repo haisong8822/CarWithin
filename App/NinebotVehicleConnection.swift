@@ -300,15 +300,36 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     func startProjection() {
-        guard let vehicle = garage.selected, pendingProjection == nil else { return }
+        guard let vehicle = garage.selected else { return }
         if purpose == .projection && wantsSession { return }
+        // 手动关闭蓝牙再打开、或连续重连失败后，可能残留 pendingProjection / 已用尽的
+        // reconnectCount / 已断开的 peripheral。任何一个残留都会让下面静默 return，
+        // 表现为「停止再启动也连不上」，只能杀 App。这里在每次发起前先清干净。
+        if pendingProjection != nil {
+            logBLE("启动导航：清理上次未完成的启动请求")
+            pendingProjection = nil
+        }
+        if reconnectCount >= 5 {
+            logBLE("启动导航：重连次数已用尽，复位计数")
+            reconnectCount = 0
+        }
+        if let stale = peripheral, stale.state != .connected {
+            logBLE("启动导航：清理已断开的旧连接")
+            central.cancelPeripheralConnection(stale)
+            peripheral = nil
+            disconnecting = false
+        }
         pendingProjection = vehicle
         cancelPairing()
         startPendingProjection()
     }
 
     private func startPendingProjection() {
-        guard peripheral == nil, let vehicle = pendingProjection else { return }
+        guard peripheral == nil, let vehicle = pendingProjection else {
+            // 以前这里是纯静默 return，卡住后完全无迹可查。至少留一条日志。
+            if pendingProjection != nil { logBLE("启动导航被阻塞：仍有连接未释放（peripheral 未清空）") }
+            return
+        }
         pendingProjection = nil
         begin(.projection, vehicle: vehicle)
         prepareCentral()

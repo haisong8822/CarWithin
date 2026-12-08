@@ -2295,10 +2295,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     private func beginVehicleProjection() -> Bool {
         guard supportsNinebotVehicle, let ninebotVehicle, ninebotVehicle.garage.selected != nil else { return false }
-        if !requestedVehicleProjection {
-            requestedVehicleProjection = true
-            ninebotVehicle.startProjection()
-        }
+        // 以前只要 requestedVehicleProjection 为 true 就完全跳过。手动关闭蓝牙后会话已经死了，
+        // 这个标志却仍是 true，于是「停止再启动」也不会重新发起连接，只能杀 App。
+        // 现在只要会话不在 active 状态，就重新发起一次（startProjection 内部已做残留清理）。
+        if requestedVehicleProjection, ninebotVehicle.canRetryNavigationInPlace { return true }
+        requestedVehicleProjection = true
+        ninebotVehicle.startProjection()
         return true
     }
 
