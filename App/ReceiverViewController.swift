@@ -2289,8 +2289,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             return
         }
         log("投屏恢复：车辆 BLE 会话已断开，重新连接以开启仪表导航")
-        requestedVehicleProjection = false
-        _ = beginVehicleProjection()
+        // 直接调用，绕开 requestedVehicleProjection。车直接断电（未发 0x71 结束导航）时
+        // 这个标志会残留为 true，导致 beginVehicleProjection 完全跳过、不再发起连接。
+        requestedVehicleProjection = true
+        vehicle.startProjection()
     }
 
     private func beginVehicleProjection() -> Bool {
