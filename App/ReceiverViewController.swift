@@ -273,11 +273,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let ninebotVehicleStatus = UILabel()
     private var ninebotVehicleObservation: AnyCancellable?
     private var requestedVehicleProjection = false
-    /// 仪表最后一次「主动结束导航」的时间。骑行中仪表反复结束导航时，
-    /// 如果恢复逻辑立刻重开，会形成每 20 秒一次的黑屏循环，所以这里加冷却。
-    private var lastDashboardExitAt: TimeInterval = 0
-    private static let dashboardExitCooldown: TimeInterval = 30
-    private var dashboardExitCooldownLogged = false
+    /// 连续「仪表主动结束导航」的次数。骑行中仪表若反复结束（约每 20 秒一次），
+    /// 立刻重开就会形成黑屏循环；连续 3 次就停手，改为等手动启动。
+    /// 用次数而不是时间冷却：正常关车后再次上车可以立刻重连，不会被时间拦住。
+    private var abnormalDashboardExits = 0
+    private static let maxAbnormalDashboardExits = 3
+    /// 投屏稳定运行超过这个时长后结束导航，视为正常关车，不计入异常次数。
+    private static let healthyRunSeconds: TimeInterval = 60
+    private var lastNavigationConfirmedAt: TimeInterval = 0
+    private var dashboardExitPausedLogged = false
     private var activeNinebotAddressField: UITextField { outputMode == .ninebot43 ? ninebot43AddressField : ninebotAddressField }
     private var offersNinebotVehicleAutoWake: Bool {
         modeControl.selectedSegmentIndex != 2 && outputMode.ninebotMode != nil
@@ -2256,13 +2260,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         self.ninebotVehicle = ninebotVehicle
         ninebotVehicle.onLog = { [weak self] in self?.log($0) }
         ninebotVehicle.onDashboardExit = { [weak self] in
-            self?.lastDashboardExitAt = ProcessInfo.processInfo.systemUptime
+            guard let self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if lastNavigationConfirmedAt > 0, now - lastNavigationConfirmedAt >= Self.healthyRunSeconds {
+                // 稳定跑过一分钟才结束，说明是正常关车，不是闪断循环。
+                abnormalDashboardExits = 0
+            } else {
+                abnormalDashboardExits += 1
+            }
         }
         ninebotVehicle.onNavigationConfirmed = { [weak self, weak ninebotVehicle] in
             guard let self, let ninebotVehicle, self.ninebotVehicle === ninebotVehicle,
                   self.running, self.outputMode.ninebotMode != nil else { return }
             // 注意：这里必须对 5 寸也生效。导航确认是解除 recoveryNeedsNavigation 的唯一入口，
             // 原先只认 .ninebot43，5 寸的恢复会永远停在"请求导航"而从不重绑 UDP。
+            self.lastNavigationConfirmedAt = ProcessInfo.processInfo.systemUptime
             self.receiver.ninebotNavigationConfirmed()
         }
         ninebotVehicleObservation = ninebotVehicle.$status
@@ -2296,17 +2308,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             vehicle.retryNavigationForWiFiRecovery()
             return
         }
-        let now = ProcessInfo.processInfo.systemUptime
-        if lastDashboardExitAt > 0, now - lastDashboardExitAt < Self.dashboardExitCooldown {
-            // 仪表刚自己结束了导航。此时立刻重开，它会在十几秒后再次结束，
-            // 表现为画面每 20 秒左右闪断一次。冷却期内只等，不重开。
-            if !dashboardExitCooldownLogged {
-                dashboardExitCooldownLogged = true
-                log("投屏恢复：仪表刚主动结束导航，\(Int(Self.dashboardExitCooldown)) 秒内不自动重开")
+        if abnormalDashboardExits >= Self.maxAbnormalDashboardExits {
+            // 连续被仪表结束，重开也只会再被结束，形成闪断循环。停手，等手动启动。
+            if !dashboardExitPausedLogged {
+                dashboardExitPausedLogged = true
+                log("投屏恢复：已连续 \(Self.maxAbnormalDashboardExits) 次被仪表结束导航，暂停自动重开，请手动启动投屏")
             }
             return
         }
-        dashboardExitCooldownLogged = false
+        dashboardExitPausedLogged = false
         log("投屏恢复：车辆 BLE 会话已断开，重新连接以开启仪表导航")
         // 直接调用，绕开 requestedVehicleProjection。车直接断电（未发 0x71 结束导航）时
         // 这个标志会残留为 true，导致 beginVehicleProjection 完全跳过、不再发起连接。
@@ -2326,9 +2336,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func stopVehicleProjection() {
-        // 用户手动停止时清掉冷却，避免下次手动启动被"仪表刚结束导航"拦住。
-        lastDashboardExitAt = 0
-        dashboardExitCooldownLogged = false
+        // 用户手动停止时清零，下次手动启动不受历史异常次数影响。
+        abnormalDashboardExits = 0
+        dashboardExitPausedLogged = false
         guard requestedVehicleProjection else { return }
         requestedVehicleProjection = false
         ninebotVehicle?.stopProjection()

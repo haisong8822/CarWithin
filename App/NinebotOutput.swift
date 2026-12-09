@@ -248,13 +248,16 @@ final class NinebotOutput {
             recoveryNeedsNavigation = false
         }
 
-        private func beginTransportRecovery(_ reason: String, needsNavigation: Bool = false) {
+        private func beginTransportRecovery(_ reason: String, needsNavigation: Bool = false,
+                                            resetBackoff: Bool = false) {
             kcp = nil            // 释放旧 UDP socket 与重传队列，避免继续往旧会话号发
             kcpConversation = nil
             acknowledgedVideo = false
             video = nil
             control = nil
             recoveryNeedsNavigation = needsNavigation
+            // Wi-Fi 地址变化通常意味着车重新上电，应当立刻按最快节奏重试，而不是继续退避。
+            if resetBackoff { recoveryAttempt = 0 }
             let delay = Self.recoveryDelays[min(recoveryAttempt, Self.recoveryDelays.count - 1)]
             recoveryAttempt = min(recoveryAttempt + 1, Self.recoveryDelays.count - 1)
             onLog("九号 UDP 暂停：\(reason)，\(delay) 秒后检查连接")
@@ -402,7 +405,9 @@ final class NinebotOutput {
                 if now >= nextHeartbeat {
                     if mode == .fiveInch || waitsForNavigationAfterLoss,
                        let currentWiFiAddress, currentWiFiAddress() != boundAddress {
-                        beginTransportRecovery("Wi-Fi 地址已断开或改变", needsNavigation: needsNavigationForRecovery)
+                        beginTransportRecovery("Wi-Fi 地址已断开或改变",
+                                               needsNavigation: needsNavigationForRecovery,
+                                               resetBackoff: true)
                         return
                     }
                     nextHeartbeat = now + 1
