@@ -149,6 +149,8 @@ final class NinebotOutput {
         /// 连续解码失败次数。第一次失败时立刻重建解码器（关键帧通常 80 ms 内就到），
         /// 只有连续失败（例如锁屏过渡期 VideoToolbox 真的不可用）才启用 0.5 秒节流。
         private var codecFailureStreak = 0
+        /// 上次成功解出画面的时间，用于统计"卡了多久、多久卡一次"。
+        private var lastDecodedAt = 0.0
         private var nextHeartbeat = 0.0
         private var counter: UInt32 = 0
         private var lastReply: Double?
@@ -344,6 +346,11 @@ final class NinebotOutput {
                         requestKeyframe()
                         return
                     }
+                    let gap = ProcessInfo.processInfo.systemUptime - lastDecodedAt
+                    if gap > 0.3 {
+                        // 这条能看出"卡"的频率与时长：间隔小说明频繁失效，间隔大说明偶发。
+                        onLog("解码器重建：距上次成功画面 \(Int(gap * 1000)) ms，连续失败 \(codecFailureStreak) 次")
+                    }
                     decoder?.invalidate()
                     decoder = try TailingH264Decoder(configuration: parameters.decoderConfigurationRecord(),
                         output: { [weak self] image in
@@ -366,6 +373,7 @@ final class NinebotOutput {
                 if let error { throw error }
                 if let image {
                     codecFailureStreak = 0
+                    lastDecodedAt = ProcessInfo.processInfo.systemUptime
                     latest = image
                     fresh = true
                     pendingJPEGInputTime = lastReply == nil ? nil : inputTime
