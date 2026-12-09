@@ -82,16 +82,8 @@ enum TuningSettings {
 
     /// 可选输出帧率。降低帧率是验证"仪表解码排队"最直接的实验：
     /// 若 20 帧比 30 帧更跟手，说明仪表吃不下 30 帧、帧在它内部排队。
-    static let fpsOptions = [20, 24, 25, 30]
+    static let fpsOptions = [15, 20, 24, 25, 30]
 
-    private static let capsQualityKey = "ninebotCapsFrameQuality"
-
-    /// 实验开关：限制编码器最大 QP，缩小单帧（尤其关键帧）体积。
-    /// 预期收益不高（数据已基本排除关键帧），主要用来做一次 A/B 对照。
-    static var capsFrameQuality: Bool {
-        get { UserDefaults.standard.bool(forKey: capsQualityKey) }
-        set { UserDefaults.standard.set(newValue, forKey: capsQualityKey) }
-    }
 
     static var preset: TuningPreset {
         get {
@@ -103,11 +95,13 @@ enum TuningSettings {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: presetKey) }
     }
 
-    /// 实际输出帧率。未单独设置时跟随档位。
+    /// 实际输出帧率。默认 20：实测 30 fps 的卡顿是 20 fps 的两倍，
+    /// 因为 tick 周期（33 ms）比 CarPlay 出帧间隔（约 40 ms）快，会出现规律性空拍。
+    /// 20 fps 的 50 ms 周期刚好每次都取到新帧，节奏最稳。
     static var fps: Int {
         get {
             let stored = UserDefaults.standard.integer(forKey: fpsKey)
-            return fpsOptions.contains(stored) ? stored : preset.fps
+            return fpsOptions.contains(stored) ? stored : 20
         }
         set { UserDefaults.standard.set(newValue, forKey: fpsKey) }
     }
@@ -118,6 +112,6 @@ enum TuningSettings {
         return "\(value.title) · \(value.bitrate / 1000)kbps · IDR \(value.keyframeInterval)s · \(fps)fps"
             + (value.throttlesSend ? " · 节流开" : " · 节流关")
             + (value.retriesOnBackpressure ? " · 背压重试" : " · 背压丢帧")
-            + (capsFrameQuality ? " · 画质上限36" : "")
+
     }
 }

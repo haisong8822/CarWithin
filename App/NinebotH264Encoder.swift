@@ -105,16 +105,12 @@ final class H264Encoder {
     private let fps: Int
     /// 高像素密度仪表（2048×968 的 2 倍屏）文字边缘对量化更敏感；打开后不再让编码器优先速度。
     private let prioritizeQuality: Bool
-    /// 实验：限制最大 QP，换取更小的单帧体积。
-    private let capsFrameQuality: Bool
 
     init(width: Int, height: Int, fps: Int, bitrate: Int, prioritizeQuality: Bool = false,
-         capsFrameQuality: Bool = false,
          profileLevel: CFString = kVTProfileLevel_H264_Baseline_AutoLevel,
          output: @escaping (Result<H264EncodedFrame, Error>) -> Void) throws {
         self.fps = fps
         self.prioritizeQuality = prioritizeQuality
-        self.capsFrameQuality = capsFrameQuality
         callbackBox.handler = output
 
         let attributes: [CFString: Any] = [
@@ -155,11 +151,6 @@ final class H264Encoder {
     }
 
     private func configure(_ created: VTCompressionSession, bitrate: Int, profileLevel: CFString) throws {
-        // 实验开关：限制最大 QP，让编码器在细节多的画面（尤其是关键帧）用更低码率，
-        // 从而缩小单帧体积、减轻仪表解码压力。代价是动态画面会更糊。
-        if capsFrameQuality {
-            try? set(kVTCompressionPropertyKey_MaxAllowedFrameQP, value: 36 as CFNumber)
-        }
         do {
             try set(kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
             try set(kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)

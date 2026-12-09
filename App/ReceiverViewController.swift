@@ -4630,12 +4630,6 @@ extension ReceiverViewController {
             },
             .action(CWL("输出帧率"), icon: ("gauge.with.dots.needle.67percent", .systemTeal), detail: { "\(TuningSettings.fps) FPS" }) { [weak self] in
                 self?.presentFPSPicker()
-            },
-            .action(CWL("限制画质换流畅（实验）"), icon: ("arrow.down.circle.fill", .systemGray),
-                    detail: { TuningSettings.capsFrameQuality ? CWL("开") : CWL("关") }) { [weak self] in
-                let next = !TuningSettings.capsFrameQuality
-                TuningSettings.capsFrameQuality = next
-                self?.log("限制画质换流畅：" + (next ? CWL("开") : CWL("关")) + "（需停止并重新启动投屏生效）")
             }
         ])
     }
@@ -4649,7 +4643,8 @@ extension ReceiverViewController {
                                       preferredStyle: .alert)
         for fps in TuningSettings.fpsOptions {
             let mark = fps == TuningSettings.fps ? "✓ " : ""
-            alert.addAction(UIAlertAction(title: mark + "\(fps) FPS", style: .default) { [weak self] _ in
+            let suffix = fps >= 30 ? CWL("（不推荐，卡顿翻倍）") : ""
+            alert.addAction(UIAlertAction(title: mark + "\(fps) FPS" + suffix, style: .default) { [weak self] _ in
                 TuningSettings.fps = fps
                 self?.log("输出帧率：" + "\(fps) FPS · " + TuningSettings.summary)
             })
