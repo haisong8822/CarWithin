@@ -559,7 +559,15 @@ final class NinebotOutput {
                                     keyframe: frame.isKeyframe)
                 } catch let error as NinebotSocketError where error.isTransient {
                     perfDroppedFrames += 1
-                    lastKeyframe = -.infinity
+                    // 丢帧后确实需要关键帧来修复，但立刻强制会形成正反馈：
+                    // 一帧 60–100 KB 的关键帧要占 3–5 个发送周期，丢得更多，又强制更多关键帧。
+                    // 实测连续出现 14 个 60 KB 帧、间隔 200–300 ms，把链路彻底堵死，画面再也回不来。
+                    // 这里加 0.5 秒冷却：宁可先花屏，也不让码率雪崩。
+                    let forcedAt = ProcessInfo.processInfo.systemUptime
+                    if forcedAt - lastForcedKeyframeAt >= 0.5 {
+                        lastForcedKeyframeAt = forcedAt
+                        lastKeyframe = -.infinity
+                    }
                 }
             } catch { handleTransportError(error) }
         }
@@ -577,6 +585,8 @@ final class NinebotOutput {
         private var lastSentAt = 0.0
         private var lastSentBytes = 0
         private var lastSentWasKeyframe = false
+        /// 上次因丢帧而强制关键帧的时刻，用于打断"大帧雪崩"。
+        private var lastForcedKeyframeAt = -Double.infinity
 
         /// 每 60 帧输出一次编码与发送耗时，用来判断延迟压在软件侧还是仪表侧。
         /// 编码段高 → 缩放/编码是瓶颈；发送段高 → 链路或发包策略是瓶颈；两段都低 → 瓶颈在仪表端解码。
