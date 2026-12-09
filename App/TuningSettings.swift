@@ -84,6 +84,15 @@ enum TuningSettings {
     /// 若 20 帧比 30 帧更跟手，说明仪表吃不下 30 帧、帧在它内部排队。
     static let fpsOptions = [20, 24, 25, 30]
 
+    private static let capsQualityKey = "ninebotCapsFrameQuality"
+
+    /// 实验开关：限制编码器最大 QP，缩小单帧（尤其关键帧）体积。
+    /// 预期收益不高（数据已基本排除关键帧），主要用来做一次 A/B 对照。
+    static var capsFrameQuality: Bool {
+        get { UserDefaults.standard.bool(forKey: capsQualityKey) }
+        set { UserDefaults.standard.set(newValue, forKey: capsQualityKey) }
+    }
+
     static var preset: TuningPreset {
         get {
             // 旧版本存过 conservative，取值失败时回落到默认档，不需要迁移代码。
@@ -109,5 +118,6 @@ enum TuningSettings {
         return "\(value.title) · \(value.bitrate / 1000)kbps · IDR \(value.keyframeInterval)s · \(fps)fps"
             + (value.throttlesSend ? " · 节流开" : " · 节流关")
             + (value.retriesOnBackpressure ? " · 背压重试" : " · 背压丢帧")
+            + (capsFrameQuality ? " · 画质上限36" : "")
     }
 }

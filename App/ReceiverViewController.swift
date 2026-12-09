@@ -4630,6 +4630,12 @@ extension ReceiverViewController {
             },
             .action(CWL("输出帧率"), icon: ("gauge.with.dots.needle.67percent", .systemTeal), detail: { "\(TuningSettings.fps) FPS" }) { [weak self] in
                 self?.presentFPSPicker()
+            },
+            .action(CWL("限制画质换流畅（实验）"), icon: ("arrow.down.circle.fill", .systemGray),
+                    detail: { TuningSettings.capsFrameQuality ? CWL("开") : CWL("关") }) { [weak self] in
+                let next = !TuningSettings.capsFrameQuality
+                TuningSettings.capsFrameQuality = next
+                self?.log("限制画质换流畅：" + (next ? CWL("开") : CWL("关")) + "（需停止并重新启动投屏生效）")
             }
         ])
     }

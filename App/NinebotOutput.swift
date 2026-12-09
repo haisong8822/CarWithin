@@ -721,6 +721,7 @@ final class NinebotOutput {
                     let tuning = TuningSettings.preset
                     let format = sevenInch ? NinebotOutput.sevenInchFormat : (NinebotOutput.width, NinebotOutput.height, TuningSettings.fps)
                     encoder = try H264Encoder(width: format.0, height: format.1, fps: format.2, bitrate: sevenInch ? 2_000_000 : tuning.bitrate,
+                                              capsFrameQuality: TuningSettings.capsFrameQuality,
                                               profileLevel: sevenInch ? kVTProfileLevel_H264_Baseline_3_1 : kVTProfileLevel_H264_Baseline_AutoLevel) { [weak self] result in
                         guard let self else { return }
                         self.lock.withLock { self.encoded = result }
