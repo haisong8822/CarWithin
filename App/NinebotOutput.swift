@@ -133,6 +133,9 @@ final class NinebotOutput {
         private var lastJPEGReport = 0.0
         // JPEG 与 KCP 接收端都必须先回应「当前 socket 上刚发出的」探测，视频才开始。
         private static let replyTimeout: TimeInterval = 4
+        /// 恢复重试的退避阶梯（秒）。车不在附近时会一直重试，固定 2 秒会把电耗光：
+        /// 实测一小时 581 次、141 次蓝牙连接。逐级拉长到 30 秒封顶，收到回应后立刻重置。
+        private static let recoveryDelays: [TimeInterval] = [1.5, 3, 5, 10, 20, 30]
         private var pendingHeartbeats: [UInt32: TimeInterval] = [:]
         private var startupRetries = 0
         private var decoder: TailingH264Decoder?
@@ -252,9 +255,8 @@ final class NinebotOutput {
             video = nil
             control = nil
             recoveryNeedsNavigation = needsNavigation
-            let delays = [1.5, 3.0, 5.0]
-            let delay = delays[recoveryAttempt]
-            recoveryAttempt = min(recoveryAttempt + 1, delays.count - 1)
+            let delay = Self.recoveryDelays[min(recoveryAttempt, Self.recoveryDelays.count - 1)]
+            recoveryAttempt = min(recoveryAttempt + 1, Self.recoveryDelays.count - 1)
             onLog("九号 UDP 暂停：\(reason)，\(delay) 秒后检查连接")
             report(CWL("仪表连接中断，正在等待恢复…"))
             recoveryAt = ProcessInfo.processInfo.systemUptime + delay
@@ -262,7 +264,8 @@ final class NinebotOutput {
 
         private func recoverTransportIfReady(at now: Double) {
             guard let recoveryAt, now >= recoveryAt else { return }
-            self.recoveryAt = now + 2
+            // 用同一套阶梯续期，否则每次都会被重置回 2 秒，退避形同虚设。
+            self.recoveryAt = now + Self.recoveryDelays[min(recoveryAttempt, Self.recoveryDelays.count - 1)]
             guard let local = currentWiFiAddress?() else { return }
             if recoveryNeedsNavigation {
                 requestNavigation?()
