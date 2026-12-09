@@ -539,8 +539,10 @@ final class NinebotOutput {
                     if frame.isKeyframe { lastKeyframe = now }
                     recordFrameCost(encode: encodedAt - encodeStarted,
                                     send: ProcessInfo.processInfo.systemUptime - encodedAt,
-                                    bytes: frame.data.count)
+                                    bytes: frame.data.count,
+                                    keyframe: frame.isKeyframe)
                 } catch let error as NinebotSocketError where error.isTransient {
+                    perfDroppedFrames += 1
                     lastKeyframe = -.infinity
                 }
             } catch { handleTransportError(error) }
@@ -551,26 +553,45 @@ final class NinebotOutput {
         private var perfSendSum = 0.0
         private var perfEncodeMax = 0.0
         private var perfSendMax = 0.0
+        private var perfMaxFrameBytes = 0
+        private var perfMaxFrameWasKeyframe = false
+        private var perfDroppedFrames = 0
+        private var perfWindowStart = 0.0
 
         /// 每 60 帧输出一次编码与发送耗时，用来判断延迟压在软件侧还是仪表侧。
         /// 编码段高 → 缩放/编码是瓶颈；发送段高 → 链路或发包策略是瓶颈；两段都低 → 瓶颈在仪表端解码。
-        private func recordFrameCost(encode: Double, send: Double, bytes: Int) {
+        private func recordFrameCost(encode: Double, send: Double, bytes: Int, keyframe: Bool) {
+            let now = ProcessInfo.processInfo.systemUptime
+            if perfWindowStart == 0 { perfWindowStart = now }
             perfFrames += 1
             perfEncodeSum += encode
             perfSendSum += send
             perfEncodeMax = max(perfEncodeMax, encode)
             perfSendMax = max(perfSendMax, send)
+            if bytes > perfMaxFrameBytes {
+                perfMaxFrameBytes = bytes
+                perfMaxFrameWasKeyframe = keyframe
+            }
             guard perfFrames >= 60 else { return }
             let count = Double(perfFrames)
+            let elapsed = max(0.001, now - perfWindowStart)
             func ms(_ value: Double) -> String { String(format: "%.1f", value * 1000) }
-            onLog("投屏性能（\(perfFrames) 帧）：编码 均 \(ms(perfEncodeSum / count)) / 峰 \(ms(perfEncodeMax)) ms，"
+            // 补三样之前缺的数据：真实帧率（帧数÷实际耗时）、窗口最大帧、背压丢帧次数。
+            // 判断"卡"要同时看：最大帧是否关键帧、丢帧是否发生、实际 fps 是否低于设置值。
+            onLog("投屏性能（60 帧 / \(String(format: "%.1f", elapsed)) s ≈ \(Int((count / elapsed).rounded())) fps）："
+                  + "编码 均 \(ms(perfEncodeSum / count)) / 峰 \(ms(perfEncodeMax)) ms，"
                   + "发送 均 \(ms(perfSendSum / count)) / 峰 \(ms(perfSendMax)) ms，"
-                  + "末帧 \(bytes) 字节 · \(TuningSettings.summary)")
+                  + "最大帧 \(perfMaxFrameBytes) 字节\(perfMaxFrameWasKeyframe ? "（关键帧）" : "")，"
+                  + "丢帧 \(perfDroppedFrames) · \(TuningSettings.summary)")
             perfFrames = 0
             perfEncodeSum = 0
             perfSendSum = 0
             perfEncodeMax = 0
             perfSendMax = 0
+            perfMaxFrameBytes = 0
+            perfMaxFrameWasKeyframe = false
+            perfDroppedFrames = 0
+            perfWindowStart = now
         }
 
         /// 取回对应心跳的发送时间；只有「最近发出、且比上次回应更新」的回复才算有效。
