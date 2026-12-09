@@ -146,6 +146,9 @@ final class NinebotOutput {
         private var lastFrame = -Double.infinity
         private var lastKeyframe = -Double.infinity
         private var lastCodecFailure = -Double.infinity
+        /// 连续解码失败次数。第一次失败时立刻重建解码器（关键帧通常 80 ms 内就到），
+        /// 只有连续失败（例如锁屏过渡期 VideoToolbox 真的不可用）才启用 0.5 秒节流。
+        private var codecFailureStreak = 0
         private var nextHeartbeat = 0.0
         private var counter: UInt32 = 0
         private var lastReply: Double?
@@ -334,7 +337,10 @@ final class NinebotOutput {
                 if waitingForIDR {
                     // Throttle rebuilds while VideoToolbox is unavailable during a lock transition.
                     guard parameters.isComplete, keyframe, !picture.isEmpty else { return }
-                    guard ProcessInfo.processInfo.systemUptime - lastCodecFailure >= 0.5 else {
+                    // 首次失败立刻用刚到手的这个关键帧重建，避免把它丢掉再等一整个 GOP。
+                    // 连续失败才说明 VideoToolbox 暂时不可用，此时才节流。
+                    if codecFailureStreak > 1,
+                       ProcessInfo.processInfo.systemUptime - lastCodecFailure < 0.5 {
                         requestKeyframe()
                         return
                     }
@@ -359,6 +365,7 @@ final class NinebotOutput {
                 }
                 if let error { throw error }
                 if let image {
+                    codecFailureStreak = 0
                     latest = image
                     fresh = true
                     pendingJPEGInputTime = lastReply == nil ? nil : inputTime
@@ -369,6 +376,7 @@ final class NinebotOutput {
                 decoder = nil
                 lock.withLock { decoded = nil; decodeError = nil }
                 waitingForIDR = true
+                codecFailureStreak += 1
                 logCodecFailure(CWL("解码"), error)
                 requestKeyframe()
             }
