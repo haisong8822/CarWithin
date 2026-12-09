@@ -537,6 +537,14 @@ final class NinebotOutput {
                     }
                     sentPicture = true
                     if frame.isKeyframe { lastKeyframe = now }
+                    // 帧间隔探针：25 fps 的正常间隔是 40 ms，超过 120 ms 就会被用户感知为"卡一下"。
+                    let sentAt = ProcessInfo.processInfo.systemUptime
+                    if lastSentAt > 0, sentAt - lastSentAt > 0.12 {
+                        onLog("发送间隔异常 \(Int((sentAt - lastSentAt) * 1000)) ms：上帧 \(lastSentBytes) 字节\(lastSentWasKeyframe ? "（关键帧）" : "")")
+                    }
+                    lastSentAt = sentAt
+                    lastSentBytes = frame.data.count
+                    lastSentWasKeyframe = frame.isKeyframe
                     recordFrameCost(encode: encodedAt - encodeStarted,
                                     send: ProcessInfo.processInfo.systemUptime - encodedAt,
                                     bytes: frame.data.count,
@@ -557,6 +565,10 @@ final class NinebotOutput {
         private var perfMaxFrameWasKeyframe = false
         private var perfDroppedFrames = 0
         private var perfWindowStart = 0.0
+        /// 帧间隔探针：记录上一帧的发送时刻与大小，用于定位"卡一下"究竟发生在哪一帧之后。
+        private var lastSentAt = 0.0
+        private var lastSentBytes = 0
+        private var lastSentWasKeyframe = false
 
         /// 每 60 帧输出一次编码与发送耗时，用来判断延迟压在软件侧还是仪表侧。
         /// 编码段高 → 缩放/编码是瓶颈；发送段高 → 链路或发包策略是瓶颈；两段都低 → 瓶颈在仪表端解码。
