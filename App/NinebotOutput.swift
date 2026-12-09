@@ -244,6 +244,7 @@ final class NinebotOutput {
         }
 
         func navigationConfirmed() {
+            lastNavigationAckAt = ProcessInfo.processInfo.systemUptime
             lastNavigationConfirmation = ProcessInfo.processInfo.systemUptime
             recoveryNeedsNavigation = false
         }
@@ -489,6 +490,13 @@ final class NinebotOutput {
                     report(sentPicture ? CWL("仪表已回应。手机已发送画面，仪表显示状态未知。") : CWL("仪表已回应，等待发送画面…"))
                     return
                 }
+                // 兜底：仪表 ACK 了「开启导航」，却迟迟没有 RTCP 回应（或回应早于这次 ACK），
+                // 说明它没真正进入投屏。此时 lastReply 可能是 nil，上面的超时分支进不去，会永远等。
+                if mode == .fiveInch, lastNavigationAckAt > 0, now - lastNavigationAckAt >= 15,
+                   (lastReply ?? -.infinity) < lastNavigationAckAt {
+                    beginTransportRecovery("5 寸开启导航后未收到视频回应", needsNavigation: true)
+                    return
+                }
                 if mode == .fiveInch, currentWiFiAddress != nil, let lastReply, now - lastReply >= 4 {
                     // 必须带上 needsNavigation：仪表断电重启后会停在主界面，
                     // 不去请求开启导航就不会回应 RTCP，光重绑 UDP 等于空转。
@@ -587,6 +595,8 @@ final class NinebotOutput {
         private var lastSentWasKeyframe = false
         /// 上次因丢帧而强制关键帧的时刻，用于打断"大帧雪崩"。
         private var lastForcedKeyframeAt = -Double.infinity
+        /// 最近一次仪表确认「开启导航」的时刻。用于兜底：ACK 了却迟迟没有视频回应时重走恢复。
+        private var lastNavigationAckAt = 0.0
 
         /// 每 60 帧输出一次编码与发送耗时，用来判断延迟压在软件侧还是仪表侧。
         /// 编码段高 → 缩放/编码是瓶颈；发送段高 → 链路或发包策略是瓶颈；两段都低 → 瓶颈在仪表端解码。
