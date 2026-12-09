@@ -277,11 +277,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// 立刻重开就会形成黑屏循环；连续 3 次就停手，改为等手动启动。
     /// 用次数而不是时间冷却：正常关车后再次上车可以立刻重连，不会被时间拦住。
     private var abnormalDashboardExits = 0
-    private static let maxAbnormalDashboardExits = 3
+    /// 连续被仪表结束导航后，自动重开的间隔阶梯（秒）。
+    /// 以前是「连续 3 次就永久停手」，结果把「关车再开机」这种正常场景也拦死了：
+    /// 用户反复开关机时每次投屏都不到 60 秒，累计 3 次后彻底不再重连。
+    /// 现在改成退避：永远不停手，只是越踢越慢。
+    private static let navigationRetryDelays: [TimeInterval] = [5, 15, 30, 60]
+    private var nextNavigationRetryAt: TimeInterval = 0
     /// 投屏稳定运行超过这个时长后结束导航，视为正常关车，不计入异常次数。
     private static let healthyRunSeconds: TimeInterval = 60
     private var lastNavigationConfirmedAt: TimeInterval = 0
-    private var dashboardExitPausedLogged = false
     private var activeNinebotAddressField: UITextField { outputMode == .ninebot43 ? ninebot43AddressField : ninebotAddressField }
     private var offersNinebotVehicleAutoWake: Bool {
         modeControl.selectedSegmentIndex != 2 && outputMode.ninebotMode != nil
@@ -2265,6 +2269,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if lastNavigationConfirmedAt > 0, now - lastNavigationConfirmedAt >= Self.healthyRunSeconds {
                 // 稳定跑过一分钟才结束，说明是正常关车，不是闪断循环。
                 abnormalDashboardExits = 0
+                nextNavigationRetryAt = 0
             } else {
                 abnormalDashboardExits += 1
             }
@@ -2308,15 +2313,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             vehicle.retryNavigationForWiFiRecovery()
             return
         }
-        if abnormalDashboardExits >= Self.maxAbnormalDashboardExits {
-            // 连续被仪表结束，重开也只会再被结束，形成闪断循环。停手，等手动启动。
-            if !dashboardExitPausedLogged {
-                dashboardExitPausedLogged = true
-                log("投屏恢复：已连续 \(Self.maxAbnormalDashboardExits) 次被仪表结束导航，暂停自动重开，请手动启动投屏")
-            }
-            return
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= nextNavigationRetryAt else { return }
+        let delay = Self.navigationRetryDelays[min(abnormalDashboardExits, Self.navigationRetryDelays.count - 1)]
+        nextNavigationRetryAt = now + delay
+        if abnormalDashboardExits >= 3 {
+            log("投屏恢复：连续 \(abnormalDashboardExits) 次被仪表结束导航，本次重开延后 \(Int(delay)) 秒")
         }
-        dashboardExitPausedLogged = false
         log("投屏恢复：车辆 BLE 会话已断开，重新连接以开启仪表导航")
         // 直接调用，绕开 requestedVehicleProjection。车直接断电（未发 0x71 结束导航）时
         // 这个标志会残留为 true，导致 beginVehicleProjection 完全跳过、不再发起连接。
@@ -2338,7 +2341,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func stopVehicleProjection() {
         // 用户手动停止时清零，下次手动启动不受历史异常次数影响。
         abnormalDashboardExits = 0
-        dashboardExitPausedLogged = false
+        nextNavigationRetryAt = 0
         guard requestedVehicleProjection else { return }
         requestedVehicleProjection = false
         ninebotVehicle?.stopProjection()
