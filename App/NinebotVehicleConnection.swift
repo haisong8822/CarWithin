@@ -33,6 +33,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
 
     var onLog: ((String) -> Void)?
     var onNavigationConfirmed: (() -> Void)?
+    /// 仪表主动结束导航（0x71 idx=0xFF data=00）时回调，用于让上层加冷却，避免刚重开又被它结束。
+    var onDashboardExit: (() -> Void)?
 
     var canBeginPairing: Bool {
         purpose == .pairing && phase == .needsPairing && peripheral?.state == .connected
@@ -656,6 +658,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         // handling it once also prevents late start ACKs or reconnects reviving it.
         guard !dashboardExitHandled else { return }
         dashboardExitHandled = true
+        onDashboardExit?()
         wantsSession = false
         reconnectAfterDisconnect = false
         reconnectTask?.cancel()

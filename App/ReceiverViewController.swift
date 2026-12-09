@@ -273,6 +273,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let ninebotVehicleStatus = UILabel()
     private var ninebotVehicleObservation: AnyCancellable?
     private var requestedVehicleProjection = false
+    /// 仪表最后一次「主动结束导航」的时间。骑行中仪表反复结束导航时，
+    /// 如果恢复逻辑立刻重开，会形成每 20 秒一次的黑屏循环，所以这里加冷却。
+    private var lastDashboardExitAt: TimeInterval = 0
+    private static let dashboardExitCooldown: TimeInterval = 30
+    private var dashboardExitCooldownLogged = false
     private var activeNinebotAddressField: UITextField { outputMode == .ninebot43 ? ninebot43AddressField : ninebotAddressField }
     private var offersNinebotVehicleAutoWake: Bool {
         modeControl.selectedSegmentIndex != 2 && outputMode.ninebotMode != nil
@@ -2250,6 +2255,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let ninebotVehicle = NinebotVehicleConnection(profileSuffix: ninebotVehicleProfileSuffix)
         self.ninebotVehicle = ninebotVehicle
         ninebotVehicle.onLog = { [weak self] in self?.log($0) }
+        ninebotVehicle.onDashboardExit = { [weak self] in
+            self?.lastDashboardExitAt = ProcessInfo.processInfo.systemUptime
+        }
         ninebotVehicle.onNavigationConfirmed = { [weak self, weak ninebotVehicle] in
             guard let self, let ninebotVehicle, self.ninebotVehicle === ninebotVehicle,
                   self.running, self.outputMode.ninebotMode != nil else { return }
@@ -2288,6 +2296,17 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             vehicle.retryNavigationForWiFiRecovery()
             return
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        if lastDashboardExitAt > 0, now - lastDashboardExitAt < Self.dashboardExitCooldown {
+            // 仪表刚自己结束了导航。此时立刻重开，它会在十几秒后再次结束，
+            // 表现为画面每 20 秒左右闪断一次。冷却期内只等，不重开。
+            if !dashboardExitCooldownLogged {
+                dashboardExitCooldownLogged = true
+                log("投屏恢复：仪表刚主动结束导航，\(Int(Self.dashboardExitCooldown)) 秒内不自动重开")
+            }
+            return
+        }
+        dashboardExitCooldownLogged = false
         log("投屏恢复：车辆 BLE 会话已断开，重新连接以开启仪表导航")
         // 直接调用，绕开 requestedVehicleProjection。车直接断电（未发 0x71 结束导航）时
         // 这个标志会残留为 true，导致 beginVehicleProjection 完全跳过、不再发起连接。
@@ -2307,6 +2326,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func stopVehicleProjection() {
+        // 用户手动停止时清掉冷却，避免下次手动启动被"仪表刚结束导航"拦住。
+        lastDashboardExitAt = 0
+        dashboardExitCooldownLogged = false
         guard requestedVehicleProjection else { return }
         requestedVehicleProjection = false
         ninebotVehicle?.stopProjection()
