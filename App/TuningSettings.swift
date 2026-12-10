@@ -6,6 +6,10 @@ import Foundation
 /// 注意：码率、关键帧周期、帧率改动后必须**停止并重新启动投屏**才生效，
 /// 因为 `VTCompressionSession` 不支持在会话进行中可靠地修改这三项。
 enum TuningPreset: String, CaseIterable {
+    /// 九号官方参数：取自仪表固件内的投屏配置 JSON
+    /// （frameRate 20 / bitRate 1.5 Mbps / gopSize 10 ≈ 0.5 秒关键帧）。
+    /// 仪表是 FFmpeg 软解 + 848×480 屏，官方按这个配置设计，应最稳。
+    case official
     /// 默认：与上游 1.0.10 观感接近，码率略高。
     case balanced
     /// 优先跟手：高码率、关键帧稀疏、背压丢帧。
@@ -17,6 +21,7 @@ enum TuningPreset: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .official: return "官方"
         case .balanced: return "均衡"
         case .smooth: return "流畅"
         case .fast: return "极速"
@@ -26,6 +31,7 @@ enum TuningPreset: String, CaseIterable {
 
     var detail: String {
         switch self {
+        case .official: return "1.5 Mbps、关键帧 0.5 秒，对齐仪表固件配置"
         case .balanced: return "2.5 Mbps、关键帧 1 秒、30 帧，折中"
         case .smooth: return "3 Mbps、关键帧 1.5 秒、30 帧，背压丢帧"
         case .fast: return "4 Mbps、关键帧 2.5 秒、30 帧，丢包恢复变慢"
@@ -36,6 +42,7 @@ enum TuningPreset: String, CaseIterable {
     /// H.264 目标码率（bit/s）。九号 5 寸为 848×480 Baseline。
     var bitrate: Int {
         switch self {
+        case .official: return 1_500_000
         case .balanced: return 2_500_000
         case .smooth: return 3_000_000
         case .fast: return 4_000_000
@@ -46,6 +53,7 @@ enum TuningPreset: String, CaseIterable {
     /// 强制 IDR 间隔（秒）。越稀越省码率、画面越稳；但仪表丢包后要等更久才恢复。
     var keyframeInterval: Double {
         switch self {
+        case .official: return 0.5
         case .balanced: return 1.0
         case .smooth: return 1.5
         case .fast: return 2.5
@@ -69,7 +77,7 @@ enum TuningPreset: String, CaseIterable {
     /// 上位档位才有的风险提示，选中时一并落日志。
     var warning: String? {
         switch self {
-        case .balanced, .smooth: return nil
+        case .official, .balanced, .smooth: return nil
         case .fast: return "丢包后最坏 2.5 秒花屏"
         case .turbo: return "丢包后最坏 4 秒花屏，仪表可能卡顿"
         }
