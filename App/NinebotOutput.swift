@@ -524,7 +524,16 @@ final class NinebotOutput {
                     }
                     guard kcp.canAcceptFrame, now >= nextVideoFrame else { return }
                 }
-                guard !waitingForRecoveryReply, let latest, fresh || now - lastFrame >= 0.5 else { return }
+                guard let latest else { return }
+                // 仪表固件里有「[navi] 3s timeout」与「%ds后导航退出」：收不到数据超过数秒就会
+                // 倒计时退出导航。原先在「等待重绑回应」期间完全不发帧，仪表干等几秒到几十秒
+                // （实测最久 35 秒）后就自己退出，我们再去重连，形成"亮一下又没了"的循环。
+                // 恢复期改为每秒补发一帧，让仪表始终有数据可收。
+                if waitingForRecoveryReply {
+                    guard now - lastFrame >= 1.0 else { return }
+                } else {
+                    guard fresh || now - lastFrame >= 0.5 else { return }
+                }
                 if sevenInch {
                     let interval = 1 / Double(NinebotOutput.sevenInchFormat.fps)
                     nextVideoFrame = max(nextVideoFrame, now - interval / 2) + interval
