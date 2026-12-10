@@ -1068,10 +1068,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             let reason = instrument == .ninebot
                 ? CWL("九号仪表已回连，正在恢复 CarPlay 视频源")
                 : "\(instrument.name)仪表已回连，正在恢复 CarPlay 视频源"
-            if UIApplication.shared.applicationState == .active || self.keepAlive.isRunning {
+            if UIApplication.shared.applicationState == .active {
                 self.instrumentSourceRecovery = instrument
                 self.restartCarPlay(reason: reason, preservingBackgroundAudio: self.keepAlive.isRunning, recoveringInstrument: instrument)
             } else if instrument == .ninebot {
+                // 后台不重启 CarPlay：重启要重建 VideoToolbox 编码器，后台成功率很低（实测 -12903），
+                // 而且重启过程会把仪表踢出投屏页，用户看到的就是"亮一下又没了、要手动启动"。
+                // 改为：先请求关键帧让画面自己恢复；若回到前台仍无画面，再由 pendingRestartReason 兜底重启。
+                self.receiver.requestKeyFrame(reason: CWL("九号回连后恢复画面"))
                 self.requestRestart(reason: reason)
             } else {
                 self.instrumentSourceRecovery = instrument

@@ -137,9 +137,9 @@ final class NativeReceiver {
             guard let self, self.generation == run else { return }
             let probe = UUID(), reconnectAt = ProcessInfo.processInfo.systemUptime
             self.instrumentReconnectProbe = probe
-            if instrument != .ninebot {
-                self.requestKeyFrameOnQueue(reason: "\(instrument.name)回连")
-            }
+            // 九号原来漏了这一步：仪表回连后若本机没有新画面，应当先向 CarPlay 要一个关键帧。
+            // 编码器/解码器在回连时常常停在"等关键帧"状态，不要关键帧就永远没画面。
+            self.requestKeyFrameOnQueue(reason: "\(instrument.name)回连")
             self.queue.asyncAfter(deadline: .now() + 3) { [weak self] in
                 guard let self, self.generation == run, self.instrumentReconnectProbe == probe,
                       (self.lastInstrumentVideoAt ?? 0) < reconnectAt,
