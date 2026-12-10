@@ -492,7 +492,10 @@ final class NinebotOutput {
                 }
                 // 兜底：仪表 ACK 了「开启导航」，却迟迟没有 RTCP 回应（或回应早于这次 ACK），
                 // 说明它没真正进入投屏。此时 lastReply 可能是 nil，上面的超时分支进不去，会永远等。
-                if mode == .fiveInch, lastNavigationAckAt > 0, now - lastNavigationAckAt >= 15,
+                // 阈值必须大于仪表的真实启动耗时：实测 ACK 到首个 RTCP 最长 35 秒
+                // （12-10 08:21:29 → 08:22:04）。设 15 秒会在仪表还没准备好时就打断它，
+                // 重新 ACK 后又从头等，永远等不到画面。
+                if mode == .fiveInch, lastNavigationAckAt > 0, now - lastNavigationAckAt >= 60,
                    (lastReply ?? -.infinity) < lastNavigationAckAt {
                     beginTransportRecovery("5 寸开启导航后未收到视频回应", needsNavigation: true)
                     return
